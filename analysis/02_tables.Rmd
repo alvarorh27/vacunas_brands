@@ -22,11 +22,13 @@ library(officer)
 # Load File
 
 ```{r}
+# final analytic dataset saved by 01_dataset.Rmd (686,511 episodes)
 final_dataset <- (
   readRDS(
-    "~/projects/vacunas_brands_2025/Rfiles/final_dataset_brands_excluded.rds"
+    "~/projects/vacunas_brands_2025/Rfiles/final_dataset_brands_2026.rds"
   )
 )
+stopifnot(nrow(final_dataset) == 686511L)
 
 ```
 
@@ -67,7 +69,8 @@ rowname_labels <- c(
   "vac_1shot"                                  = "One-dose vaccination regimen (%)",
   "vac_2shot"                                  = "Two-dose vaccination regimen (%)",
   "vac_3shot"                                  = "Three-dose vaccination regimen (%)",
-  "hosp_stay_bin"                              = "Hospitalisation (%)",
+  # US spelling as in the manuscript (Hospitalization, Hematologic, excluding cirrhosis)
+  "hosp_stay_bin"                              = "Hospitalization (%)",
   "icu_stay_bin"                               = "ICU admission (%)",
   "mortality30d"                               = "30-day Mortality (%)",
   "asma"                                       = "Asthma (%)",
@@ -76,12 +79,12 @@ rowname_labels <- c(
   "insuficiencia_cardiaca"                     = "Heart failure (%)",
   "hipertension"                               = "Hypertension (%)",
   "cirrosis_hepatica"                          = "Hepatic cirrhosis (%)",
-  "hepatopatia_cronica_excepto_cirrosis"       = "Chronic liver disease (excl. cirrhosis) (%)",
+  "hepatopatia_cronica_excepto_cirrosis"       = "Chronic liver disease (excluding cirrhosis) (%)",
   "diabetes"                                   = "Diabetes (%)",
   "insuficiencia_renal_cronica"                = "Chronic kidney disease (%)",
   "vih"                                        = "HIV+ (%)",
   "cancer_organo_solido"                       = "Solid organ cancer (%)",
-  "cancer_hematologico"                        = "Haematologic cancer (%)",
+  "cancer_hematologico"                        = "Hematologic cancer (%)",
   # Subcategories — Last immunization
   # (both the raw level name and the make.names dot→space mangled version)
   "No previous immunization"                   = "No previous immunization",
@@ -396,8 +399,317 @@ create_flextable(
   values = c("", "", "Clinical Event", ""),
   colwidths = c(1, 1, 2, 1),
   title = "Baseline characteristics of study population stratified by clinical event",
-  save_name = "table1_vacunas_brands"
+  # new file name, so the earlier table is not overwritten
+  save_name = "table1_vacunas_brands_2026"
 )
 
+```
+
+# Table 1 in manuscript format
+
+```{r table1_manuscript}
+# Table 1 as printed in the manuscript (row labels, order and "n (%)" with thousands
+# separators; print.TableOne applies big.mark to continuous summaries only, so categorical cells are built
+# from CatTable). Same CreateTableOne call as above.
+table1_object <- CreateTableOne(
+  vars = vars_in_table1,
+  strata = stratifyby,
+  factorVars = cat_variables,
+  data = table1_dataset,
+  addOverall = TRUE
+)
+table1_print <- print(table1_object, nonnormal = nonnormal_variables, formatOptions = list(big.mark = ","),
+                      printToggle = FALSE, varLabels = FALSE, noSpaces = TRUE, showAllLevels = TRUE)
+table1_rows <- rownames(table1_print)
+table1_vars <- character(length(table1_rows))
+current_var <- NA
+for (i in seq_along(table1_rows)) {
+  if (nzchar(table1_rows[i])) current_var <- sub(" \\(.*$", "", table1_rows[i])
+  table1_vars[i] <- current_var
+}
+table1_p <- function(v) { p <- table1_print[table1_vars == v, "p"]; p[nzchar(p)][1] }
+table1_cell <- function(v, lev, group) {
+  x <- table1_object$CatTable[[group]][[v]]
+  k <- which(as.character(x$level) == lev)
+  stopifnot(length(k) == 1)
+  sprintf("%s (%.1f)", format(x$freq[k], big.mark = ",", trim = TRUE), x$percent[k])
+}
+table1_spec <- tribble(~row_label, ~var, ~level,
+  "n", "n", "",
+  "Age (years) (median [IQR])", "age", "",
+  "Sex (male)", "desc_sexo", "Male",
+  "Most recent immunization (days): No previous immunization", "ultima_inmun_infecc_grouped", "No previous immunization",
+  "Most recent immunization (days): 14–50 days", "ultima_inmun_infecc_grouped", "14-50",
+  "Most recent immunization (days): 51–125 days", "ultima_inmun_infecc_grouped", "51-125",
+  "Most recent immunization (days): 126–180 days", "ultima_inmun_infecc_grouped", "126-180",
+  "Most recent immunization (days): 181–247 days", "ultima_inmun_infecc_grouped", "181-247",
+  "Most recent immunization (days): >247 days", "ultima_inmun_infecc_grouped", ">247",
+  "Variant period: Before α", "variant_period", "Before α",
+  "Variant period: α predominance", "variant_period", "α",
+  "Variant period: α/Δ transition", "variant_period", "α/Δ transition",
+  "Variant period: Δ predominance", "variant_period", "Δ",
+  "Variant period: Δ/Ο transition", "variant_period", "Δ/Ό transition",
+  "Variant period: Ο predominance", "variant_period", "Ό",
+  "Vaccination", "vaccine_bin", "Yes",
+  "Vaccination regimen: None", "n_vacunas_covid", "None",
+  "Vaccination regimen: One-dose", "n_vacunas_covid", "One dose",
+  "Vaccination regimen: Two-dose", "n_vacunas_covid", "Two doses",
+  "Vaccination regimen: Three-dose", "n_vacunas_covid", "Three doses",
+  "One-dose: Vaxzevria", "vac_1shot", "AstraZeneca",
+  "One-dose: Jcovden", "vac_1shot", "Janssen",
+  "One-dose: Spikevax", "vac_1shot", "Moderna",
+  "One-dose: Comirnaty", "vac_1shot", "Pfizer/BioNTech",
+  "Two-dose: Vaxzevria + Vaxzevria", "vac_2shot", "AstraZeneca+AstraZeneca",
+  "Two-dose: Spikevax + Spikevax", "vac_2shot", "Moderna+Moderna",
+  "Two-dose: Comirnaty + Comirnaty", "vac_2shot", "Pfizer/BioNTech+Pfizer/BioNTech",
+  "Three-dose: Vaxzevria + Vaxzevria + Spikevax", "vac_3shot", "AstraZeneca+AstraZeneca+Moderna",
+  "Three-dose: Vaxzevria + Vaxzevria + Comirnaty", "vac_3shot", "AstraZeneca+AstraZeneca+Pfizer/BioNTech",
+  "Three-dose: Spikevax + Spikevax + Spikevax", "vac_3shot", "Moderna+Moderna+Moderna",
+  "Three-dose: Comirnaty + Comirnaty + Comirnaty", "vac_3shot", "Pfizer/BioNTech+Pfizer/BioNTech+Pfizer/BioNTech",
+  "Three-dose: Comirnaty + Comirnaty + Spikevax", "vac_3shot", "Pfizer/BioNTech+Pfizer/BioNTech+Moderna",
+  "Hospitalization", "hosp_stay_bin", "Yes",
+  "ICU admission", "icu_stay_bin", "Yes",
+  "30-day Mortality", "mortality30d", "Yes",
+  "Asthma", "asma", "Yes",
+  "COPD", "epoc", "Yes",
+  "Ischemic heart disease", "cardiopatia_isquemica", "Yes",
+  "Heart failure", "insuficiencia_cardiaca", "Yes",
+  "Hypertension", "hipertension", "Yes",
+  "Hepatic cirrhosis", "cirrosis_hepatica", "Yes",
+  "Chronic liver disease (excluding cirrhosis)", "hepatopatia_cronica_excepto_cirrosis", "Yes",
+  "Diabetes", "diabetes", "Yes",
+  "Chronic kidney disease", "insuficiencia_renal_cronica", "Yes",
+  "HIV", "vih", "Yes",
+  "Solid organ cancer", "cancer_organo_solido", "Yes",
+  "Hematologic cancer", "cancer_hematologico", "Yes"
+)
+table1_groups <- c("Overall", "No", "Yes")
+table1_manuscript <- do.call(rbind, lapply(seq_len(nrow(table1_spec)), function(i) {
+  s <- table1_spec[i, ]
+  values <- if (s$var == "n") table1_print[table1_rows == "n", table1_groups]
+            else if (s$var == "age") table1_print[table1_vars == "age", table1_groups]
+            else sapply(table1_groups, function(g) table1_cell(s$var, s$level, g))
+  data.frame(row_label = s$row_label, overall = unname(values[1]), no = unname(values[2]),
+             yes = unname(values[3]), p = if (s$var == "n") "" else table1_p(s$var))
+}))
+print(table1_manuscript)
+write.csv(table1_manuscript, "~/projects/vacunas_brands_2025/tables/table1_manuscript_2026.csv",
+          row.names = FALSE)
+read_docx() %>%
+  body_add_flextable(
+    flextable(setNames(table1_manuscript, c("Characteristic", "Overall", "No CSO", "CSO", "p"))) %>%
+      set_caption("Table 1. Baseline characteristics of infection episodes by composite severe outcome (CSO)") %>%
+      set_table_properties(layout = "fixed") %>%
+      autofit()
+  ) %>%
+  print(target = "~/projects/vacunas_brands_2025/tables/table1_manuscript_2026.docx")
+```
+
+# Supplementary Tables S5–S7
+
+```{r supplementary_tables_s5_s7}
+# Supplementary Tables S5-S7 (descriptive; no models).
+# Population: the 686,511 episodes of the GAMs. Regimens as in the dose-specific models.
+# Disclosure: counts 1-4 shown as "<5" ("suppressed" for percentages); secondary suppression (†) so that a
+# suppressed cell cannot be recovered from published row/column totals. Tables use a fixed layout (w:tblGrid).
+library(writexl)
+d <- final_dataset
+dose_n <- function(x) match(as.character(x), c("Ninguna", "Una", "Dos", "Tres")) - 1L
+REPORTED <- list(
+  vac_1shot = c("AstraZeneca", "Janssen", "Moderna", "Pfizer/BioNTech"),
+  vac_2shot = c("AstraZeneca+AstraZeneca", "Moderna+Moderna", "Pfizer/BioNTech+Pfizer/BioNTech"),
+  vac_3shot = c("AstraZeneca+AstraZeneca+Moderna", "AstraZeneca+AstraZeneca+Pfizer/BioNTech",
+                "Moderna+Moderna+Moderna", "Pfizer/BioNTech+Pfizer/BioNTech+Moderna",
+                "Pfizer/BioNTech+Pfizer/BioNTech+Pfizer/BioNTech"))
+k <- dose_n(d$n_vacunas_covid)
+reg_levels <- tribble(~code, ~label, ~doses, ~type,
+  "None", "None (unvaccinated)", 0, "Reference",
+  "AstraZeneca", "Vaxzevria", 1, "—", "Janssen", "Jcovden", 1, "—", "Moderna", "Spikevax", 1, "—",
+  "Pfizer/BioNTech", "Comirnaty", 1, "—",
+  "AstraZeneca+AstraZeneca", "Vaxzevria + Vaxzevria", 2, "Homologous", "Moderna+Moderna", "Spikevax + Spikevax", 2, "Homologous",
+  "Pfizer/BioNTech+Pfizer/BioNTech", "Comirnaty + Comirnaty", 2, "Homologous", "Other2", "Other two-dose", 2, "Other",
+  "AstraZeneca+AstraZeneca+Moderna", "Vaxzevria + Vaxzevria + Spikevax", 3, "Heterologous",
+  "AstraZeneca+AstraZeneca+Pfizer/BioNTech", "Vaxzevria + Vaxzevria + Comirnaty", 3, "Heterologous",
+  "Pfizer/BioNTech+Pfizer/BioNTech+Moderna", "Comirnaty + Comirnaty + Spikevax", 3, "Heterologous",
+  "Moderna+Moderna+Moderna", "Spikevax + Spikevax + Spikevax", 3, "Homologous",
+  "Pfizer/BioNTech+Pfizer/BioNTech+Pfizer/BioNTech", "Comirnaty + Comirnaty + Comirnaty", 3, "Homologous",
+  "Other3", "Other three-dose", 3, "Other")
+code <- rep(NA_character_, nrow(d)); code[k == 0] <- "None"
+for (i in 1:3) { v <- as.character(d[[paste0("vac_", i, "shot")]]); s <- k == i
+  code[s] <- ifelse(v[s] %in% REPORTED[[paste0("vac_", i, "shot")]], v[s], paste0("Other", i)) }
+stopifnot(!anyNA(code), sum(code == "Other1") == 0)   # no "Other one-dose" row: it is empty
+d$regimen <- factor(reg_levels$label[match(code, reg_levels$code)], levels = reg_levels$label)
+d$age_group <- cut(d$age, c(-Inf, 29, 44, 59, 64, 69, 79, Inf), labels = c("12–29", "30–44", "45–59", "60–64", "65–69", "70–79", "≥80"))
+d$period <- factor(as.character(d$variant_period), levels = c("Before α", "α", "α/Δ transition", "Δ", "Δ/Ό transition", "Ό"),
+                   labels = c("Pre-Alpha", "Alpha", "Alpha/Delta", "Delta", "Delta/Omicron", "Omicron"))
+d$cso <- d$clinical_event == "Sí"
+comorb <- c(asma = "Asthma", epoc = "COPD", cardiopatia_isquemica = "Ischemic heart disease", insuficiencia_cardiaca = "Heart failure",
+            hipertension = "Hypertension", cirrosis_hepatica = "Hepatic cirrhosis",
+            hepatopatia_cronica_excepto_cirrosis = "Chronic liver disease (excluding cirrhosis)", diabetes = "Diabetes",
+            insuficiencia_renal_cronica = "Chronic kidney disease", vih = "HIV", cancer_organo_solido = "Solid organ cancer",
+            cancer_hematologico = "Hematologic cancer")
+d$n_comorb <- rowSums(sapply(names(comorb), function(v) d[[v]] == "Sí"))
+REG <- levels(d$regimen)
+
+# ---- disclosure ----
+small <- function(n) n >= 1 & n <= 4
+fmt_n <- function(n) format(n, big.mark = ",", trim = TRUE)
+# Complementary suppression (heuristic): while a row or column with a published margin contains exactly one
+# withheld cell, also withhold the smallest non-zero published cell of that row/column (preferring cells whose
+# other dimension already has a withheld cell). Zero cells are never used as complements.
+protect <- function(n, primary, rows = TRUE, cols = TRUE) {
+  sup <- primary; sec <- matrix(FALSE, nrow(n), ncol(n), dimnames = dimnames(n))
+  repeat {
+    changed <- FALSE
+    for (dim in c(if (rows) 1, if (cols) 2)) for (i in seq_len(dim(n)[dim])) {
+      s <- if (dim == 1) sup[i, ] else sup[, i]
+      if (sum(s) == 1) {
+        v <- if (dim == 1) n[i, ] else n[, i]
+        other <- if (dim == 1) colSums(sup) > 0 else rowSums(sup) > 0
+        cand <- which(!s & v > 0)
+        if (!length(cand)) next
+        cand <- cand[order(!other[cand], v[cand])][1]
+        if (dim == 1) { sup[i, cand] <- TRUE; sec[i, cand] <- TRUE } else { sup[cand, i] <- TRUE; sec[cand, i] <- TRUE }
+        changed <- TRUE
+      }
+    }
+    if (!changed) break
+  }
+  list(sup = sup, sec = sec)
+}
+SEC <- "suppressed†"
+cellf <- function(n, den, prim, sec, mask) {
+  out <- sprintf("%s (%.1f)", fmt_n(n), ifelse(den > 0, 100 * n / den, NA)); out[n == 0] <- "0 (0.0)"
+  if (mask) { out[prim] <- "<5 (suppressed)"; out[sec] <- SEC }
+  out
+}
+sec_log <- list()
+log_sec <- function(tab, rowv, colv, what, n) if (length(rowv)) sec_log[[length(sec_log) + 1]] <<-
+  data.frame(table = tab, row = rowv, column = colv, content = what, count_band = ifelse(n < 10, "5–9", ifelse(n < 20, "10–19", ">=20")))
+
+# ---- S5 ----
+s5_panel <- function(var, panel) {
+  t <- unclass(table(d$regimen, d[[var]])); strata <- colnames(t)
+  pr <- small(t); pt <- protect(t, pr)
+  sec <- pt$sec
+  w <- which(sec, arr.ind = TRUE); log_sec(paste0("S5", panel), rownames(t)[w[, 1]], colnames(t)[w[, 2]], "n (row %)", t[w])
+  mk <- function(mask) {
+    out <- data.frame(Regimen = REG, Doses = reg_levels$doses, Type = reg_levels$type, check.names = FALSE)
+    for (j in seq_along(strata)) out[[strata[j]]] <- cellf(t[, j], rowSums(t), pr[, j], sec[, j], mask)
+    out$`Row total` <- fmt_n(rowSums(t))
+    cp <- data.frame(Regimen = "None — column % (share of all episodes in the stratum)", Doses = 0, Type = "Reference", check.names = FALSE)
+    for (j in seq_along(strata)) cp[[strata[j]]] <- sprintf("%.1f%%", 100 * t["None (unvaccinated)", j] / sum(t[, j]))
+    cp$`Row total` <- sprintf("%.1f%%", 100 * sum(t["None (unvaccinated)", ]) / sum(t))
+    rbind(out, cp)
+  }
+  list(t = t, sup = pt$sup, pub = mk(TRUE), int = mk(FALSE))
+}
+S5A <- s5_panel("period", "A"); S5B <- s5_panel("age_group", "B")
+
+# ---- S6 ----
+x <- d |> group_by(regimen) |> summarise(
+  episodes = n(), individuals = n_distinct(nuhsa_encriptado),
+  age_median = median(age), age_q1 = quantile(age, .25), age_q3 = quantile(age, .75),
+  n_age60 = sum(age >= 60), n_age70 = sum(age >= 70), n_male = sum(desc_sexo == "Hombre"), n_omicron = sum(period == "Omicron"),
+  n_prior_inf = sum(!is.na(prev_infect_date)), n_comorb0 = sum(n_comorb == 0), n_comorb1 = sum(n_comorb == 1), n_comorb2 = sum(n_comorb >= 2),
+  across(all_of(names(comorb)), ~ sum(.x == "Sí"), .names = "n_{.col}"),
+  n_time_nonmissing = sum(!is.na(ultima_inmun_infecc_dias)),
+  time_median = median(ultima_inmun_infecc_dias, na.rm = TRUE), time_q1 = quantile(ultima_inmun_infecc_dias, .25, na.rm = TRUE),
+  time_q3 = quantile(ultima_inmun_infecc_dias, .75, na.rm = TRUE), cso = sum(cso), .groups = "drop")
+stopifnot(identical(as.character(x$regimen), REG))
+none <- x[x$regimen == "None (unvaccinated)", ]
+none_no_prev <- 100 * (1 - none$n_time_nonmissing / none$episodes); none_prev <- 100 * none$n_time_nonmissing / none$episodes
+none_days <- sprintf("%.0f [%.0f–%.0f]", none$time_median, none$time_q1, none$time_q3)
+fn_none <- sprintf("‡ Not applicable: %.1f%% of unvaccinated episodes had no previous immunizing event; the value for the remaining %.1f%% (previously infected) is %s.",
+                   none_no_prev, none_prev, none_days)
+pct_cols <- c(n_age60 = "% aged ≥60", n_age70 = "% aged ≥70", n_male = "% male", n_omicron = "% Omicron period",
+              n_prior_inf = "% documented prior infection", n_comorb0 = "Comorbidities 0 (%)", n_comorb1 = "Comorbidities 1 (%)",
+              n_comorb2 = "Comorbidities ≥2 (%)", setNames(paste0(comorb, " (%)"), paste0("n_", names(comorb))))
+p6 <- sapply(names(pct_cols), function(v) small(x[[v]])); rownames(p6) <- REG
+s6sec <- matrix(FALSE, nrow(p6), ncol(p6), dimnames = dimnames(p6))
+# linked cells: "% aged >=60" is withheld wherever "% aged >=70" is suppressed (recoverable via S5 Panel B)
+s6sec[, "n_age60"] <- p6[, "n_age70"] & !p6[, "n_age60"]
+w <- which(s6sec, arr.ind = TRUE); log_sec("S6", REG[w[, 1]], pct_cols[colnames(s6sec)[w[, 2]]], "%", as.matrix(x[, colnames(s6sec)])[w])
+s6_fmt <- function(mask) {
+  pc <- function(v) { o <- sprintf("%.1f", 100 * x[[v]] / x$episodes); if (mask) { o[p6[, v]] <- "suppressed"; o[s6sec[, v]] <- SEC }; o }
+  days <- sprintf("%.0f [%.0f–%.0f]", x$time_median, x$time_q1, x$time_q3); days[x$regimen == "None (unvaccinated)"] <- "‡"
+  cso_cell <- sprintf("%s (%.1f)", fmt_n(x$cso), 100 * x$cso / x$episodes); if (mask) cso_cell[small(x$cso)] <- "<5 (suppressed)"
+  data.frame(Regimen = REG, Episodes = fmt_n(x$episodes), Individuals = fmt_n(x$individuals),
+    `Age, median [IQR]` = sprintf("%.0f [%.0f–%.0f]", x$age_median, x$age_q1, x$age_q3),
+    setNames(lapply(names(pct_cols), pc), pct_cols),
+    `Days since most recent immunizing event, median [IQR]` = days, `CSO, n (%) — crude` = cso_cell, check.names = FALSE)
+}
+
+# ---- S7 ----
+ep <- S5A$t; cs <- unclass(table(d$regimen[d$cso], d$period[d$cso]))[REG, colnames(ep)]
+ep_sup <- S5A$sup                                   # same pattern as S5 Panel A (identical cells)
+cs_prim <- small(cs) | small(ep)                     # CSO hidden where CSO is 1-4 or the episode cell is 1-4
+cs_pt <- protect(cs, cs_prim | (ep_sup & cs > 0))    # CSO margins: regimen totals in S6; period totals in Table 1
+cs_sec <- cs_pt$sec & !cs_prim
+w <- which(cs_sec, arr.ind = TRUE); log_sec("S7", REG[w[, 1]], paste0(colnames(cs)[w[, 2]], ": CSO"), "CSO n (%)", cs[w])
+w <- which(ep_sup & !small(ep), arr.ind = TRUE); log_sec("S7", REG[w[, 1]], paste0(colnames(ep)[w[, 2]], ": episodes"), "episodes (same cell as S5A)", ep[w])
+s7_fmt <- function(mask) {
+  out <- data.frame(Regimen = REG, check.names = FALSE)
+  for (j in colnames(ep)) {
+    e <- fmt_n(ep[, j]); c <- ifelse(ep[, j] == 0, "—", sprintf("%s (%.1f)", fmt_n(cs[, j]), 100 * cs[, j] / pmax(ep[, j], 1)))
+    if (mask) { e[small(ep[, j])] <- "<5"; e[ep_sup[, j] & !small(ep[, j])] <- SEC
+      c[cs_prim[, j] & ep[, j] > 0] <- "<5 (suppressed)"; c[(cs_sec[, j] | (ep_sup[, j] & !small(ep[, j]))) & ep[, j] > 0] <- SEC }
+    out[[paste0(j, ": episodes")]] <- e; out[[paste0(j, ": CSO n (%)")]] <- c
+  }
+  out
+}
+
+# ---- footnotes ----
+fn5 <- "Infection episodes by vaccination regimen, variant period and age group. Regimens are defined as in the dose-specific models (doses received at least 14 days before infection); 'None' denotes unvaccinated individuals. Age is age on 1 March 2020. Percentages are row percentages unless stated otherwise. Zero cells indicate absence of the regimen in that stratum."
+fn6 <- "Descriptive characteristics; differences between regimens are not adjusted and should not be interpreted as comparisons of vaccine performance. CSO proportions are crude."
+fn7 <- "Observed (crude) proportions of the composite severe outcome. These are not adjusted for age, comorbidities or time since immunization and are not estimates of vaccine effectiveness."
+fn_sup <- "<5: count between 1 and 4. 'suppressed': percentage not shown because the underlying count was 1–4. † Secondary suppression: value withheld (underlying count ≥5) so that a suppressed cell cannot be recovered by subtraction from published row or column totals (including the totals in Table 1 and Table S6)."
+pop_note <- "Population: 686,511 infection episodes with verified vaccination history (the population of the dose-specific GAMs); 8 episodes with unresolved same-day conflicting vaccine records are excluded."
+internal_note <- "INTERNAL VERSION: exact counts, no small-cell suppression."
+
+ft_make <- function(df, title, foot) {
+  set_flextable_defaults(font.family = "Calibri", font.size = 8)
+  flextable(df) |> theme_booktabs() |> align(j = -1, align = "center", part = "all") |>
+    add_header_lines(title) |> add_footer_lines(foot) |> fontsize(size = 7, part = "footer") |>
+    bold(part = "header", i = 1) |> set_table_properties(layout = "fixed") |> autofit()
+}
+build_doc <- function(mask, file) {
+  tag <- if (mask) "" else "INTERNAL — exact counts — not for publication. "
+  sn <- if (mask) fn_sup else internal_note
+  s5a <- if (mask) S5A$pub else S5A$int; s5b <- if (mask) S5B$pub else S5B$int; s6 <- s6_fmt(mask); s7 <- s7_fmt(mask)
+  doc <- read_docx()
+  doc <- body_add_par(doc, paste0(tag, "Supplementary Tables S5–S7"), style = "heading 1")
+  doc <- body_add_par(doc, "Table S5. Distribution of infection episodes by vaccination regimen, variant period and age group.", style = "heading 2")
+  doc <- body_add_par(doc, "Panel A. Vaccination regimen by variant period: n (row %)", style = "Normal")
+  doc <- body_add_flextable(doc, ft_make(s5a, "Table S5, Panel A", c(fn5, sn, pop_note))); doc <- body_add_break(doc)
+  doc <- body_add_par(doc, "Panel B. Vaccination regimen by age group (age on 1 March 2020): n (row %)", style = "Normal")
+  doc <- body_add_flextable(doc, ft_make(s5b, "Table S5, Panel B", c(fn5, sn, pop_note))); doc <- body_add_break(doc)
+  doc <- body_add_par(doc, "Table S6. Characteristics of infection episodes by vaccination regimen.", style = "heading 2")
+  doc <- body_add_flextable(doc, ft_make(s6[, 1:12], "Table S6 (part 1): demographics, period, prior infection and number of comorbidities", c(fn6, sn, pop_note)))
+  doc <- body_add_break(doc)
+  doc <- body_add_flextable(doc, ft_make(s6[, c(1, 13:ncol(s6))], "Table S6 (part 2): comorbidities, time since most recent immunizing event and crude CSO", c(fn6, fn_none, sn, pop_note)))
+  doc <- body_add_break(doc)
+  doc <- body_add_par(doc, "Table S7. Observed CSO by vaccination regimen and variant period (descriptive).", style = "heading 2")
+  doc <- body_add_flextable(doc, ft_make(s7[, 1:7], "Table S7 (part 1): Pre-Alpha, Alpha, Alpha/Delta", c(fn7, sn, pop_note))); doc <- body_add_break(doc)
+  doc <- body_add_flextable(doc, ft_make(s7[, c(1, 8:13)], "Table S7 (part 2): Delta, Delta/Omicron, Omicron", c(fn7, sn, pop_note)))
+  doc <- body_end_section_landscape(doc)
+  print(doc, target = file)
+  list(S5A = s5a, S5B = s5b, S6 = s6, S7 = s7)
+}
+tables_dir <- path.expand("~/projects/vacunas_brands_2025/tables")
+s5_s7_published <- build_doc(TRUE, file.path(tables_dir, "Supplementary_Tables_S5_S7_2026.docx"))
+s5_s7_internal <- build_doc(FALSE, file.path(tables_dir, "INTERNAL_Supplementary_Tables_S5_S7_2026_exact.docx"))
+write_xlsx(c(list(README = data.frame(note = c("Supplement version.", fn_sup, fn_none, pop_note))), s5_s7_published),
+           file.path(tables_dir, "Supplementary_Tables_S5_S7_2026.xlsx"))
+write_xlsx(c(list(README = data.frame(note = c("INTERNAL: exact counts. Not for circulation outside the study team.", pop_note))), s5_s7_internal),
+           file.path(tables_dir, "INTERNAL_Supplementary_Tables_S5_S7_2026_exact.xlsx"))
+write.csv(do.call(rbind, sec_log), file.path(tables_dir, "Supplementary_Tables_S5_S7_secondary_suppression_2026.csv"),
+          row.names = FALSE)
+# Word check: every table carries a w:tblGrid
+for (f in c("Supplementary_Tables_S5_S7_2026.docx", "INTERNAL_Supplementary_Tables_S5_S7_2026_exact.docx")) {
+  xml <- paste(readLines(unz(file.path(tables_dir, f), "word/document.xml"), warn = FALSE), collapse = "")
+  message(f, ": tables = ", lengths(regmatches(xml, gregexpr("<w:tbl[ >]", xml))),
+          "; w:tblGrid = ", lengths(regmatches(xml, gregexpr("<w:tblGrid", xml))))
+}
 ```
 
