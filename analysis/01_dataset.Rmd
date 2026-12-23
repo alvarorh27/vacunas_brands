@@ -301,9 +301,10 @@ poblacion_diana3 <- setDT(poblacion_diana2) %>%
   ) %>% 
   as.data.frame()
 
+# new file name, so earlier .rds files are not overwritten
 saveRDS(
-  poblacion_diana3, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/poblacion_diana3.rds"
+  poblacion_diana3,
+  file = "~/projects/vacunas_brands_2025/Rfiles/poblacion_diana3_2026.rds"
 )
 
 nuhsas_excluded_bc_ofsex <- setDT(poblacion_diana2) %>% 
@@ -343,12 +344,25 @@ infect_covid5 <- setDT(infect_covid4) %>%
   ungroup() %>% 
   as.data.frame()
 
+# new file name, so earlier .rds files are not overwritten
 saveRDS(
-  infect_covid5, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/infect_covid5.rds"
+  infect_covid5,
+  file = "~/projects/vacunas_brands_2025/Rfiles/infect_covid5_2026.rds"
 )
 
 asd <- count(infect_covid5, NUHSA_ENCRIPTADO)
+
+# flowchart counts (individuals; aggregated). Sex and age are applied together above,
+# so individuals excluded for both are counted once, under sex.
+flowchart_counts <- c(
+  infected_individuals      = n_distinct(infect_covid4$NUHSA_ENCRIPTADO),
+  excluded_missing_sex      = n_distinct(nuhsas_excluded_bc_ofsex),
+  excluded_age_under12      = n_distinct(setdiff(nuhsas_excluded_bc_ofage, nuhsas_excluded_bc_ofsex)),
+  individuals_after_sex_age = n_distinct(infect_covid5$NUHSA_ENCRIPTADO),
+  episodes_after_sex_age    = nrow(infect_covid5)
+)
+stopifnot(flowchart_counts[["infected_individuals"]] - flowchart_counts[["excluded_missing_sex"]] -
+            flowchart_counts[["excluded_age_under12"]] == flowchart_counts[["individuals_after_sex_age"]])
 
 remove(poblacion_diana)
 remove(poblacion_diana2)
@@ -518,9 +532,10 @@ pupa2 <- setDT(pupa_dt) %>%
 
 pupa2 %<>% clean_names() %>% rename(NUHSA_ENCRIPTADO = nuhsa_encriptado)
 
+# new file name, so earlier .rds files are not overwritten
 saveRDS(
-  pupa2, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/pupa2.rds"
+  pupa2,
+  file = "~/projects/vacunas_brands_2025/Rfiles/pupa2_2026.rds"
 )
 
 remove(pupa_dt)
@@ -648,9 +663,10 @@ episodios_cmbd <- episodios_cmbd_raw %>%
   ungroup() %>% 
   select(-c(COD_TIPO_INGRESO, DESC_TIPO_INGRESO, COD_TIPO_ALTA, DESC_TIPO_ALTA))
 
+# new file name, so earlier .rds files are not overwritten
 saveRDS(
-  episodios_cmbd, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/episodios_cmbd.rds"
+  episodios_cmbd,
+  file = "~/projects/vacunas_brands_2025/Rfiles/episodios_cmbd_2026.rds"
 )
 
 remove(episodios_cmbd_raw)
@@ -731,7 +747,9 @@ vacunas3 <- setDT(vacunas2) %>%
   mutate(
     ultima_vac_infecc_meses_quant2 = trunc(ultima_vac_infecc_meses_quant),
     ultima_inmun_infecc_meses_quant2 = trunc(ultima_inmun_infecc_meses_quant),
-  ) %>% 
+  ) %>%
+  # order doses by administration date before building the regimen sequence
+  arrange(NUHSA_ENCRIPTADO, orden_infeccion, FEC_VACUNACION) %>%
   group_by(NUHSA_ENCRIPTADO, orden_infeccion) %>%
   summarise(
     n_vacunas_covid = n(),
@@ -938,15 +956,46 @@ vacunas3 <- vacunas3 %>%
   ) %>%
   arrange(NUHSA_ENCRIPTADO)
 
+# flag episodes with conflicting vaccine records on the same date. A dose date counts when
+# it is >= 14 days before infection. Conflict = two different products on that date (EU/EU or EU/non-EU), or
+# repeated records of the same EU product.
+# These episodes are excluded before the analytic dataset is saved.
+vacunas_same_day <- vacunas_raw %>%
+  filter(NOM_VACUNA %in% covid_vaccines) %>%
+  mutate(FEC_VACUNACION = ymd(FEC_VACUNACION)) %>%
+  filter(!is.na(FEC_VACUNACION)) %>%
+  group_by(NUHSA_ENCRIPTADO, FEC_VACUNACION) %>%
+  filter(n() > 1) %>%
+  summarise(
+    conflict = n_distinct(NOM_VACUNA[NOM_VACUNA %in% eu_covid_vaccines]) > 1 |
+      (any(NOM_VACUNA %in% eu_covid_vaccines) & any(NOM_VACUNA %in% noneu_covid_vaccines)) |
+      anyDuplicated(NOM_VACUNA[NOM_VACUNA %in% eu_covid_vaccines]) > 0,
+    .groups = "drop"
+  ) %>%
+  filter(conflict)
+
+vaccination_conflict_episodes <- infect_covid5 %>%
+  select(NUHSA_ENCRIPTADO, orden_infeccion, infect_covid_first_date) %>%
+  inner_join(vacunas_same_day, by = "NUHSA_ENCRIPTADO", relationship = "many-to-many") %>%
+  filter(as.numeric(infect_covid_first_date - FEC_VACUNACION) >= 14) %>%
+  distinct(NUHSA_ENCRIPTADO, orden_infeccion) %>%
+  mutate(vaccination_conflict = TRUE)
+
+vacunas3 <- vacunas3 %>%
+  left_join(vaccination_conflict_episodes, by = c("NUHSA_ENCRIPTADO", "orden_infeccion")) %>%
+  mutate(vaccination_conflict = coalesce(vaccination_conflict, FALSE))
+
 # Create table to see most common shot combination
 table_3shots <- table(vacunas3$all_three_shots)
 tabla_ordenada <- table_3shots[order(-table_3shots)]
-write.table(tabla_ordenada, file = "~/projects/vacunas_brands_2025/figures/combined_vaccines.csv", sep = ":", col.names = TRUE, row.names = TRUE, quote = FALSE)
+# new file name, so earlier outputs are not overwritten
+write.table(tabla_ordenada, file = "~/projects/vacunas_brands_2025/figures/combined_vaccines_2026.csv", sep = ":", col.names = TRUE, row.names = TRUE, quote = FALSE)
 print(tabla_ordenada)
 
+# new file name, so earlier .rds files are not overwritten
 saveRDS(
-  vacunas3, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/vacunas3.rds"
+  vacunas3,
+  file = "~/projects/vacunas_brands_2025/Rfiles/vacunas3_2026.rds"
 )
 
 remove(vacunas_inprogress)
@@ -961,11 +1010,12 @@ gc()
 # Joining across datasets. >>
 # Last creations and mutations of variables.
 
-episodios_cmbd <- readRDS("~/projects/vacunas_brands_2025/Rfiles/episodios_cmbd.rds")
-infect_covid5 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/infect_covid5.rds")
-poblacion_diana3 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/poblacion_diana3.rds")
-pupa2 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/pupa2.rds")
-vacunas3 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/vacunas3.rds")
+# read the files saved above under their new names
+episodios_cmbd <- readRDS("~/projects/vacunas_brands_2025/Rfiles/episodios_cmbd_2026.rds")
+infect_covid5 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/infect_covid5_2026.rds")
+poblacion_diana3 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/poblacion_diana3_2026.rds")
+pupa2 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/pupa2_2026.rds")
+vacunas3 <- readRDS("~/projects/vacunas_brands_2025/Rfiles/vacunas3_2026.rds")
 
 infect_bdu_pupa <- setDT(infect_covid5) %>% 
   lazy_dt() %>% 
@@ -1029,7 +1079,9 @@ estudio_vacunas_t_final_selected <- infect_bdu_pupa_cmbd_vacunas %>%
   select(-cols_to_exclude) %>% 
   rename(prev_infect_date = prev_infect_date.x)
 
-
+# flowchart counts (individuals with >= 4 doses; aggregated)
+flowchart_counts[["excluded_4plus_doses"]] <- n_distinct(cases_more_than_3doses)
+flowchart_counts[["individuals_after_4plus"]] <- n_distinct(estudio_vacunas_t_final_selected$NUHSA_ENCRIPTADO)
 
 remove(infect_covid5)
 remove(poblacion_diana3)
@@ -1060,7 +1112,8 @@ estudio_vacunas_t_final_selected %<>%
     ultima_inmun_infecc_dias = case_when(
       n_vacunas_covid == 0 & !is.na(prev_infect_date) ~ as.numeric(infect_covid_first_date - prev_infect_date),
       n_vacunas_covid == 0 & is.na(prev_infect_date) ~ as.numeric(NA),
-      TRUE ~ ultima_inmun_infecc_dias
+      # days as numeric (dplyr >= 1.1 case_when() does not mix numeric and difftime; same values)
+      TRUE ~ as.numeric(ultima_inmun_infecc_dias)
     ),
     ultima_inmun_infecc_meses_quant = if_else(
       n_vacunas_covid == 0 & !is.na(prev_infect_date),
@@ -1238,8 +1291,12 @@ n_cases_under18yo_more2doses <- estudio_vacunas_t_final_selected %>%
 
 # After checking for children under 18 years old vaccinated with more than 2 doses, 150 cases (AND PPL) were excluded.
 
-estudio_vacunas_t_final_selected %<>% 
+estudio_vacunas_t_final_selected %<>%
   filter(age > 17 | n_vacunas_covid %in% c("Ninguna", "Una", "Dos"))
+
+# flowchart counts (individuals left without any episode after exclusion 5; aggregated)
+flowchart_counts[["excluded_12_17_3doses"]] <- flowchart_counts[["individuals_after_4plus"]] -
+  n_distinct(estudio_vacunas_t_final_selected$nuhsa_encriptado)
 
 
 remove(df_levels)
@@ -1698,14 +1755,88 @@ estudio_vacunas_t_final_selected$vac_3shot <- relevel(estudio_vacunas_t_final_se
 # Saving RDS
 
 ```{r}
+# time-since-last-immunization bands (moved from 04_eda.Rmd, lines 76-92, unchanged) and
+# exclusion of the episodes with conflicting same-day vaccine records -> final analytic dataset
+flowchart_counts[["individuals_before_conflicts"]] <- n_distinct(estudio_vacunas_t_final_selected$nuhsa_encriptado)
+flowchart_counts[["episodes_before_conflicts"]] <- nrow(estudio_vacunas_t_final_selected)
+estudio_vacunas_t_final_selected <- estudio_vacunas_t_final_selected %>%
+  mutate(
+    vaccination_conflict = coalesce(vaccination_conflict, FALSE),
+    # Create grouped bands for "days since last immunization/infection"
+    ultima_inmun_infecc_grouped = case_when(
+      ultima_inmun_infecc_dias >= 0  & ultima_inmun_infecc_dias <= 50  ~ "14-50",
+      ultima_inmun_infecc_dias > 50  & ultima_inmun_infecc_dias <= 125 ~ "51-125",
+      ultima_inmun_infecc_dias > 125 & ultima_inmun_infecc_dias <= 180 ~ "126-180",
+      ultima_inmun_infecc_dias > 180 & ultima_inmun_infecc_dias <= 247 ~ "181-247",
+      ultima_inmun_infecc_dias > 247 ~ ">247",
+      TRUE ~ "No previous immunization"
+    ),
+    # Set factor levels in the desired order
+    ultima_inmun_infecc_grouped = factor(
+      ultima_inmun_infecc_grouped,
+      levels = c("No previous immunization", "14-50", "51-125", "126-180", "181-247", ">247")
+    )
+  )
+flowchart_counts[["excluded_conflict_episodes"]] <- sum(estudio_vacunas_t_final_selected$vaccination_conflict)
+estudio_vacunas_t_final_selected <- estudio_vacunas_t_final_selected %>%
+  filter(!vaccination_conflict)
+flowchart_counts[["excluded_conflict_individuals"]] <- flowchart_counts[["individuals_before_conflicts"]] -
+  n_distinct(estudio_vacunas_t_final_selected$nuhsa_encriptado)
+
+# new file names, so earlier .rds files are not overwritten
 saveRDS(
-  estudio_vacunas_t_final_selected, 
-  file = "~/projects/vacunas_brands_2025/Rfiles/final_dataset_brands.rds"
+  estudio_vacunas_t_final_selected,
+  file = "~/projects/vacunas_brands_2025/Rfiles/final_dataset_brands_2026.rds"
 )
 
 saveRDS(
   variants_week_spain_labels,
-  file = "~/projects/vacunas_brands_2025/Rfiles/variants_week_spain_labels.rds",
+  file = "~/projects/vacunas_brands_2025/Rfiles/variants_week_spain_labels_2026.rds",
 )
+```
+
+# Flowchart counts (Figure 1)
+
+```{r flowchart_counts}
+# aggregated counts for Figure 1 and the Results text (no patient-level data)
+final_individuals <- n_distinct(estudio_vacunas_t_final_selected$nuhsa_encriptado)
+# orden_infeccion is a factor with levels "1ª infección", "2ª infección", "3ª infección" (in this order)
+episode_order <- as.integer(estudio_vacunas_t_final_selected$orden_infeccion)
+reinfection_interval <- as.numeric(
+  estudio_vacunas_t_final_selected$infect_covid_first_date - estudio_vacunas_t_final_selected$prev_infect_date
+)[episode_order > 1]
+flowchart <- data.frame(
+  item = c(
+    "Infected individuals", "Excluded: missing sex", "Excluded: <12 years", "Excluded: >=4 doses",
+    "Excluded: 12-17 years with 3 doses", "Excluded: conflicting vaccine records (individuals)",
+    "Excluded: conflicting vaccine records (episodes)", "Final individuals", "Final episodes",
+    "Reinfection episodes", "Second episodes", "Third episodes",
+    "Reinfection interval, median (days)", "Reinfection interval, minimum (days)",
+    "Reinfection interval, maximum (days)",
+    "CSO", "Hospitalization", "ICU admission", "30-day mortality"
+  ),
+  n = c(
+    flowchart_counts[["infected_individuals"]], flowchart_counts[["excluded_missing_sex"]],
+    flowchart_counts[["excluded_age_under12"]], flowchart_counts[["excluded_4plus_doses"]],
+    flowchart_counts[["excluded_12_17_3doses"]], flowchart_counts[["excluded_conflict_individuals"]],
+    flowchart_counts[["excluded_conflict_episodes"]], final_individuals, nrow(estudio_vacunas_t_final_selected),
+    sum(episode_order > 1),
+    sum(episode_order == 2),
+    sum(episode_order == 3),
+    median(reinfection_interval), min(reinfection_interval), max(reinfection_interval),
+    sum(estudio_vacunas_t_final_selected$clinical_event == "Sí"),
+    sum(estudio_vacunas_t_final_selected$hosp_stay_bin == "Sí"),
+    sum(estudio_vacunas_t_final_selected$icu_stay_bin == "Sí"),
+    sum(estudio_vacunas_t_final_selected$mortality30d == "Sí")
+  )
+)
+stopifnot(
+  flowchart_counts[["infected_individuals"]] - flowchart_counts[["excluded_missing_sex"]] -
+    flowchart_counts[["excluded_age_under12"]] - flowchart_counts[["excluded_4plus_doses"]] -
+    flowchart_counts[["excluded_12_17_3doses"]] - flowchart_counts[["excluded_conflict_individuals"]] ==
+    final_individuals
+)
+print(flowchart)
+write.csv(flowchart, "~/projects/vacunas_brands_2025/tables/flowchart_counts_2026.csv", row.names = FALSE)
 ```
 
