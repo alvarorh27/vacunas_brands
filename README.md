@@ -78,7 +78,6 @@ produced by `01_dataset.Rmd`:
 ```
 01_dataset.Rmd  →  02_tables.Rmd
                    03_modeling.Rmd
-                   03_modeling_matching.Rmd  (optional, exploratory)
 ```
 
 1. **`01_dataset.Rmd` — Cohort construction and dataset assembly**
@@ -114,12 +113,6 @@ produced by `01_dataset.Rmd`:
      points, and smooth effect of age (`figures/GAM_plot/`).
    - **Input:** `Rfiles/final_dataset_brands_2026.rds`.
 
-4. **`03_modeling_matching.Rmd` — Exploratory analyses (not in the manuscript)**
-   Direct comparisons between heterologous and homologous regimens within the
-   same GAM, in the full population and in restricted populations (Omicron
-   period, age 60–64 and 60–69 at infection), positivity tables and age-band
-   interactions. Its outputs are not part of the manuscript.
-
 ## Notebooks and manuscript items
 
 | Notebook | Outputs | Manuscript items |
@@ -127,7 +120,6 @@ produced by `01_dataset.Rmd`:
 | `01_dataset.Rmd` | `Rfiles/final_dataset_brands_2026.rds`; `tables/flowchart_counts_2026.csv` | Figure 1 (flowchart counts); study population, reinfection and outcome counts in the text; ICD-10 codes of COVID-19 hospitalization (Supplementary Table 1) |
 | `02_tables.Rmd` | `tables/table1_manuscript_2026.csv/.docx`; `tables/Supplementary_Tables_S5_S7_2026.docx/.xlsx` | Table 1; Supplementary Tables 5–7 |
 | `03_modeling.Rmd` | `data/OR_vac{1,2,3}shot_{reduced,all}_2026.csv`; `figures/OR/tbl_gam_1spline_*_2026.png`; `tables/Supplementary_Tables_S2_S4_OR_2026.docx`; `figures/Forest_plot/fp_gam_1spline_*_2026.png`; `figures/GAM_plot/*_breakpoints_2026.png`; `figures/GAM_plot/GAM_vac_*_2spline_age_2026.png` | Figures 2–4 (forest plots); Supplementary Tables 2–4 (OR tables); Supplementary Figures 1–3 (time since the most recent immunization); Supplementary Figures 4–6 (age) |
-| `03_modeling_matching.Rmd` | CSV files in `data/` (time-stamped) | None (exploratory) |
 
 ## Key derived variables
 
